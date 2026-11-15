@@ -77,6 +77,7 @@ class HolidayEndpointTests(TestCase):
     def setUp(self):
         cache.clear()
         self.client = APIClient()
+        self.client.force_authenticate(user=User.objects.create(email="holiday@example.com", display_name="Holiday"))
         self.url = "/api/external/holidays/"
         self.patch_path = "tracker.external.HolidayApiClient.fetch_public_holidays"
         self.normalized = [{"date": "2026-08-24", "name": "Independence Day", "local_name": "День Незалежності України"}]
@@ -131,6 +132,7 @@ class DueDateCheckTests(TestCase):
         user = User.objects.create(email="a@example.com", display_name="A")
         project = Project.objects.create(name="P", owner=user)
         self.task = Task.objects.create(title="T", project=project, due_date=date(2026, 8, 24))
+        self.client.force_authenticate(user=user)
 
     def test_detects_holiday(self):
         sample = [{"date": "2026-08-24", "name": "Independence Day", "local_name": "ДН"}]
@@ -155,6 +157,7 @@ class BackgroundReportTests(TestCase):
         self.project = Project.objects.create(name="Report project", owner=self.user)
         self.task = Task.objects.create(title="Задача для звіту", project=self.project, assignee=self.user)
         Comment.objects.create(text="c", task=self.task, author=self.user)
+        self.client.force_authenticate(user=self.user)
 
     @override_settings(BACKGROUND_RUN_SYNC=False)
     def test_request_returns_202_without_waiting_for_the_job(self):

@@ -8,8 +8,18 @@ class User(models.Model):
         MEMBER = "Member", "Member"
     email = models.EmailField(unique=True)
     display_name = models.CharField(max_length=150)
+    # Пароль зберігається лише у вигляді хешу Django (PBKDF2 за замовчуванням).
+    password = models.CharField(max_length=128, blank=True, default="")
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.MEMBER)
     created_at = models.DateTimeField(default=timezone.now)
+
+    @property
+    def is_authenticated(self):
+        return True
+
+    @property
+    def is_anonymous(self):
+        return False
 
     def __str__(self): return self.display_name
 
@@ -90,3 +100,21 @@ class BackgroundJob(models.Model):
     created_at = models.DateTimeField(default=timezone.now)
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
+
+
+class AuthToken(models.Model):
+    """Облік виданих JWT для відкликання access/refresh токенів."""
+    class TokenType(models.TextChoices):
+        ACCESS = "access", "Access"
+        REFRESH = "refresh", "Refresh"
+
+    jti = models.CharField(max_length=36, unique=True)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="auth_tokens")
+    token_type = models.CharField(max_length=10, choices=TokenType.choices)
+    expires_at = models.DateTimeField()
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    @property
+    def is_active(self):
+        return self.revoked_at is None and self.expires_at > timezone.now()

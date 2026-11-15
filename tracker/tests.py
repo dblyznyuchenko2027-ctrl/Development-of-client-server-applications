@@ -12,6 +12,7 @@ class TaskTrackerIntegrationTests(TestCase):
         self.user = User.objects.create(email="test@example.com", display_name="Test User")
         self.project = Project.objects.create(name="Test project", owner=self.user)
         self.task = Task.objects.create(title="Test task", project=self.project, assignee=self.user)
+        self.client.force_authenticate(user=self.user)
 
     def test_create_task_endpoint_and_database(self):
         response = self.client.post("/api/tasks/", {

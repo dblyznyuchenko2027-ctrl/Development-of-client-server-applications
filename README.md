@@ -1,4 +1,4 @@
-# TaskTracker — Етапи 2–4 (Python + Django)
+# TaskTracker — Етапи 2–5 (Python + Django)
 
 REST API для керування користувачами, проєктами, задачами, коментарями та файлами. Реалізація: Python 3.11+, Django 5, Django REST Framework.
 
@@ -194,3 +194,99 @@ git push -u origin stage-4
 ```
 
 Далі на GitHub: **Compare & pull request** → base `main` (або `stage-3`) ← compare `stage-4`.
+
+
+---
+
+# Етап 5. Автентифікація на основі JWT
+
+## Реалізовано
+
+- Реєстрація через `POST /api/auth/register/`. Пароль хешується функцією Django `make_password` (PBKDF2); відкритий пароль у БД не записується.
+- Вхід через `POST /api/auth/login/` — повертає JWT Access та Refresh.
+- Захист API через `JWTAuthentication` і глобальний `IsAuthenticated`. Публічні винятки: `/api/health/`, `/api/auth/register/`, `/api/auth/login/`, `/api/auth/refresh/`.
+- `POST /api/auth/refresh/` перевіряє Refresh JWT, відкликає використаний refresh та видає нову пару токенів (rotation).
+- `POST /api/auth/logout/` вимагає Access JWT і Refresh JWT, відкликає обидва токени поточного сеансу.
+- Таблиця `AuthToken` зберігає `jti`, тип, користувача, строк дії та час відкликання. Це дозволяє негайно відхиляти відкликані токени.
+
+## Запуск (Windows / VS Code)
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+Copy-Item .env.dev.example .env
+python manage.py migrate
+python manage.py test tracker
+python manage.py runserver
+```
+
+Swagger UI: http://127.0.0.1:8000/api/docs/
+
+## Повний цикл перевірки
+
+1. Реєстрація:
+
+```http
+POST /api/auth/register/
+Content-Type: application/json
+
+{"email":"demo@example.com","display_name":"Demo","password":"StrongPass123"}
+```
+
+2. Вхід:
+
+```http
+POST /api/auth/login/
+Content-Type: application/json
+
+{"email":"demo@example.com","password":"StrongPass123"}
+```
+
+Збережіть `access` та `refresh` з відповіді.
+
+3. Захищений endpoint — передавайте заголовок:
+
+```http
+Authorization: Bearer <access>
+```
+
+Наприклад, `GET /api/projects/`. Без токена або з недійсним/простроченим токеном API повертає `401 Unauthorized`.
+
+4. Оновлення:
+
+```http
+POST /api/auth/refresh/
+Content-Type: application/json
+
+{"refresh":"<refresh>"}
+```
+
+Старий Refresh Token після успішного оновлення відкликається. Використовуйте нову пару з відповіді.
+
+5. Вихід (потрібні заголовок `Authorization: Bearer <access>` і тіло):
+
+```http
+POST /api/auth/logout/
+Content-Type: application/json
+
+{"refresh":"<refresh>"}
+```
+
+Після виходу поточний Access і Refresh токени відкликані.
+
+## Налаштування JWT
+
+- `JWT_SECRET` — секрет підпису; у production задайте довгий випадковий секрет через змінну оточення, не зберігайте його в Git.
+- `JWT_ACCESS_TTL_MINUTES` — строк дії Access (за замовчуванням 15 хв).
+- `JWT_REFRESH_TTL_DAYS` — строк дії Refresh (за замовчуванням 7 днів).
+- Алгоритм підпису: HS256.
+
+## Тести етапу 5
+
+`tracker/test_stage5.py` перевіряє хешування пароля, заборону доступу без токена, доступ із валідним Access, ротацію Refresh, повторне використання відкликаного Refresh, вихід і відхилення дубльованої реєстрації.
+
+**Примітка щодо сумісності:** у проєкті використовується власна модель `tracker.User`, а не стандартна Django-модель користувача. Тому JWT автентифікація реалізована окремим DRF authentication class і прив'язана до цієї моделі. Паролі хешуються стандартним механізмом Django.
+
+
+Інструкція створення гілки GitHub: див. [GITHUB_STAGE5.md](GITHUB_STAGE5.md). Звіт до здачі: [REPORT_STAGE5.md](REPORT_STAGE5.md).

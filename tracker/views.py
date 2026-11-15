@@ -3,6 +3,7 @@ from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.permissions import AllowAny
 from rest_framework.exceptions import ValidationError
 from django.conf import settings
 from django.core.files.storage import default_storage
@@ -16,6 +17,8 @@ from .serializers import (UserSerializer, ProjectSerializer, TaskSerializer, Com
                           AttachmentSerializer, BackgroundJobSerializer)
 
 class HealthView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
     def get(self, request):
         return Response({"status": "healthy"})
 
