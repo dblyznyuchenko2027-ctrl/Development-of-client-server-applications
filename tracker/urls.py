@@ -1,6 +1,7 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .auth_views import RegisterView, LoginView, RefreshView, LogoutView
+from .oauth_views import GoogleAuthorizeView, GoogleCallbackView
 from .views import HealthView, UserViewSet, ProjectViewSet, TaskViewSet, CommentViewSet, AttachmentViewSet, ProjectTaskView, TaskCommentView, FileUploadView, FileDownloadView, JobViewSet, HolidaysView
 router=DefaultRouter()
 router.register("users",UserViewSet)
@@ -10,6 +11,8 @@ router.register("comments",CommentViewSet)
 router.register("attachments",AttachmentViewSet)
 router.register("jobs",JobViewSet)
 urlpatterns=[
+    path("auth/google/authorize/", GoogleAuthorizeView.as_view(), name="google-authorize"),
+    path("auth/google/callback/", GoogleCallbackView.as_view(), name="google-callback"),
     path("auth/register/", RegisterView.as_view(), name="auth-register"),
     path("auth/login/", LoginView.as_view(), name="auth-login"),
     path("auth/refresh/", RefreshView.as_view(), name="auth-refresh"),

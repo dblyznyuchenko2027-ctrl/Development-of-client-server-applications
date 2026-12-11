@@ -34,13 +34,24 @@ class IsAdminOrManager(BasePermission):
 class ProjectParticipantPermission(BasePermission):
     """Дозволяє доступ лише учаснику проєкту, його власнику або адміністратору."""
     message = "У вас немає доступу до цього проєкту."
+
+    def has_permission(self, request, view):
+        # Спочатку обов'язково перевіряємо автентифікацію.
+        return bool(request.user and request.user.is_authenticated)
+
     def has_object_permission(self, request, view, obj):
         if is_admin(request.user):
             return True
+
         project = project_for_object(obj)
         if project is None:
             return False
-        return project.owner_id == request.user.id or project.members.filter(pk=request.user.pk).exists()
+
+        return (
+            project.owner_id == request.user.id
+            or project.members.filter(pk=request.user.pk).exists()
+        )
+
 
 
 class ProjectManagerOrOwnerPermission(BasePermission):

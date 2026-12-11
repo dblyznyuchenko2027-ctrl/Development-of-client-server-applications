@@ -66,8 +66,8 @@ class CommentSerializer(serializers.ModelSerializer):
 class AttachmentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Attachment
-        fields = "__all__"
-        read_only_fields = ("id", "created_at")
+        fields = ("id", "file_name", "content_type", "size_bytes", "task", "created_at")
+        read_only_fields = ("id", "file_name", "content_type", "size_bytes", "task", "created_at")
 
 
 class BackgroundJobSerializer(serializers.ModelSerializer):

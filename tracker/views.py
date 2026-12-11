@@ -241,7 +241,7 @@ class TaskCommentView(APIView):
         serializer.save(author=request.user)
         return Response(serializer.data, status=201)
 
-class AttachmentViewSet(viewsets.ModelViewSet):
+class AttachmentViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [ProjectParticipantPermission]
     queryset = Attachment.objects.select_related("task").all().order_by("id")
     serializer_class = AttachmentSerializer
@@ -284,6 +284,17 @@ class FileUploadSerializer(drf_serializers.Serializer):
             raise drf_serializers.ValidationError("Максимальний розмір файлу — 5 МБ.")
         if getattr(uploaded, "content_type", "") not in ALLOWED_CONTENT_TYPES:
             raise drf_serializers.ValidationError("Дозволені типи: PNG, JPEG, PDF, TXT.")
+        # Перевірка сигнатури файлу, а не лише переданого клієнтом MIME.
+        head = uploaded.read(16)
+        uploaded.seek(0)
+        signatures = {
+            "image/png": head.startswith(b"\x89PNG\r\n\x1a\n"),
+            "image/jpeg": head.startswith(b"\xff\xd8\xff"),
+            "application/pdf": head.startswith(b"%PDF-"),
+            "text/plain": b"\x00" not in head,
+        }
+        if not signatures.get(uploaded.content_type, False):
+            raise drf_serializers.ValidationError("Вміст файлу не відповідає заявленому типу.")
         return uploaded
 
 class FileUploadView(APIView):

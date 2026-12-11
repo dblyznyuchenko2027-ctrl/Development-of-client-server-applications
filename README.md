@@ -1,4 +1,4 @@
-# TaskTracker — Етапи 2–5 (Python + Django)
+# TaskTracker — Етапи 2–7 (Python + Django)
 
 REST API для керування користувачами, проєктами, задачами, коментарями та файлами. Реалізація: Python 3.11+, Django 5, Django REST Framework.
 
@@ -310,3 +310,76 @@ python manage.py shell -c "from tracker.models import User; u=User.objects.get(e
 
 ### CORS та HTTPS
 У `.env` вкажіть `CORS_ALLOWED_ORIGINS` — точний origin frontend (схема + домен + порт, без шляху). У production також задайте `DJANGO_ENV=prod`, `DJANGO_DEBUG=false`, `DJANGO_HTTPS_ONLY=true`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_SECRET_KEY`, `JWT_SECRET`, `CSRF_TRUSTED_ORIGINS`. HTTPS має завершуватися на reverse proxy з коректним `X-Forwarded-Proto: https`.
+
+
+---
+
+# Етап 7 — OAuth, керування секретами та валідація
+
+## Google OAuth 2.0 / OpenID Connect
+
+Реалізовано Authorization Code Flow із серверним обміном authorization code на токени. `state` підписується Django signing, має TTL 10 хвилин і одноразово зберігається в кеші; `nonce` перевіряється у перевіреному Google ID token. ID token перевіряється через Google tokeninfo: `aud`, `iss`, `exp`, `nonce`, `email_verified`. Клієнтський секрет ніколи не передається браузеру.
+
+1. У Google Cloud Console створіть OAuth Client ID типу Web application.
+2. Додайте Authorized redirect URI: `http://127.0.0.1:8000/api/auth/google/callback/` (локально) або ваш HTTPS callback у production.
+3. Заповніть `.env`: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`.
+4. Перезапустіть сервер.
+5. `GET /api/auth/google/authorize/` повертає `authorization_url`. Перенаправте браузер на цю адресу.
+6. Google повертає браузер на callback з `code` та `state`; callback завершує обмін і повертає JSON з `user`, `access`, `refresh`.
+7. Передавайте `Authorization: Bearer <access>` до захищених endpoint-ів. Refresh token оновлюється через `/api/auth/refresh/`.
+
+Для інтеграції з SPA зручно отримати URL через `GET /api/auth/google/authorize/`, а callback URL зареєструвати в Google. Для production обов'язково використовуйте HTTPS та точний redirect URI. Якщо Google OAuth credentials не задані, endpoint повертає 503, а не імітує успішний вхід.
+
+### Демонстрація токена та файлів у Swagger
+
+1. Відкрийте `http://127.0.0.1:8000/api/docs/`.
+2. Для локального входу виконайте `POST /api/auth/login/` або завершіть Google OAuth.
+3. Скопіюйте `access` із JSON-відповіді.
+4. Натисніть **Authorize** та вставте лише значення access token (без слова `Bearer`, якщо Swagger використовує HTTP Bearer scheme).
+5. Виконайте `POST /api/files/upload/` як `multipart/form-data`: `task` — ID задачі, `file` — файл PNG/JPEG/PDF/TXT до 5 MiB.
+6. Для завантаження результату використайте `GET /api/files/{id}/download/`.
+
+Приклад завантаження через PowerShell:
+
+```powershell
+curl.exe -X POST http://127.0.0.1:8000/api/files/upload/ `
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" `
+  -F "task=1" -F "file=@.\\notes.txt"
+```
+
+## Поля, файли та захист від mass assignment
+
+- Реєстрація приймає лише `email`, `display_name`, `password`; передані клієнтом `role`, `id` та інші зайві поля не використовуються. Роль нового користувача завжди `Member`.
+- Роль доступна для адміністрування лише через захищений `UserViewSet` (роль `Admin`).
+- `Project.owner`, автор коментаря та системні поля є read-only/визначаються сервером.
+- `AttachmentSerializer` не дозволяє змінювати `storage_path`, `size_bytes`, `content_type` і системні поля напряму.
+- Завантаження файлів: PNG/JPEG/PDF/TXT, максимум 5 MiB; перевіряється MIME та сигнатура початку файлу. Ім'я нормалізується через basename.
+- Максимальний HTTP body — 7 MiB; обмежено кількість multipart-полів і файлів. Middleware відхиляє завеликі запити кодом 413 до парсингу.
+- Невідомі помилки сервера повертають загальне Problem Details повідомлення; traceback та SQL не повертаються клієнту, подробиці лишаються в серверних логах.
+
+## Секрети та ротація
+
+Секрети не зберігаються у вихідному коді або Git. Локально використовуйте `.env` (вже в `.gitignore`), у production — менеджер секретів платформи/CI або захищені environment variables з обмеженим доступом. Не використовуйте прикладні значення з `.env.*.example`.
+
+Секрети: `DJANGO_SECRET_KEY`, `JWT_SECRET`, `GOOGLE_CLIENT_SECRET`, пароль БД. Для production задайте різні випадкові значення, обмежте доступ до них, не друкуйте їх у логах і не передавайте у frontend. Ротація: створити нове значення у secret manager, оновити deployment environment, перезапустити інстанси, перевірити health/login, відкликати старе значення. Після компрометації JWT secret слід примусово завершити всі сесії/відкликати токени та замінити секрет. Для Google — створити новий client secret у Google Cloud Console, оновити конфігурацію, перевірити callback і відкликати старий secret.
+
+## Ліміти та перевірка
+
+- `DATA_UPLOAD_MAX_MEMORY_SIZE=7340032` (7 MiB за замовчуванням).
+- `DATA_UPLOAD_MAX_NUMBER_FIELDS=1000`, `DATA_UPLOAD_MAX_NUMBER_FILES=10`.
+- `FILE_UPLOAD_MAX_MEMORY_SIZE=2097152` (порогове значення для потокового/тимчасового зберігання; це не ліміт дозволеного файлу).
+- Файл: максимум 5 MiB.
+
+Запустити всі тести:
+
+```powershell
+python manage.py test tracker
+```
+
+Тести етапу 7:
+
+```powershell
+python manage.py test tracker.test_stage7
+```
+
+Звіт і чек-лист: `REPORT_STAGE7.md`.

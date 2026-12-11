@@ -1,8 +1,7 @@
+from django.http import JsonResponse
 from rest_framework import status as http_status
-from rest_framework.exceptions import APIException, ValidationError, NotFound, PermissionDenied, AuthenticationFailed
+from rest_framework.exceptions import APIException
 from rest_framework.views import exception_handler
-from django.http import Http404
-from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 
 
 class Conflict(APIException):
@@ -31,11 +30,18 @@ class ExternalServiceTimeout(ExternalServiceError):
 
 
 def problem_detail_exception_handler(exc, context):
-    response = exception_handler(exc, context)
-    if response is None:
+    """Повертає RFC 7807 Problem Details без повторного рендерингу DRF.
+
+    DRF Response може повторно призначити Content-Type під час render().
+    Django JsonResponse фіксує application/problem+json і не проходить
+    через renderer negotiation DRF. Атрибут data зберігаємо для сумісності
+    з наявними API-тестами, які перевіряють response.data.
+    """
+    drf_response = exception_handler(exc, context)
+    if drf_response is None:
         return None
 
-    status_code = response.status_code
+    status_code = drf_response.status_code
     titles = {
         400: "Bad Request",
         401: "Unauthorized",
@@ -51,22 +57,37 @@ def problem_detail_exception_handler(exc, context):
         503: "Service Unavailable",
         504: "Gateway Timeout",
     }
-    detail = response.data
+
+    detail = drf_response.data
     if isinstance(detail, dict) and "detail" in detail:
         detail_text = str(detail["detail"])
         errors = None
     else:
-        detail_text = "The request contains invalid data." if status_code == 400 else titles.get(status_code, "Request failed")
+        detail_text = (
+            "The request contains invalid data."
+            if status_code == 400
+            else titles.get(status_code, "Request failed")
+        )
         errors = detail
 
-    response.data = {
+    payload = {
         "type": f"https://httpstatuses.com/{status_code}",
         "title": titles.get(status_code, "Request failed"),
         "status": status_code,
         "detail": detail_text,
-        **({"errors": errors} if errors is not None else {}),
     }
-    # DRF перезаписує Content-Type під час рендерингу, тому задаємо response.content_type
-    response.content_type = "application/problem+json"
-    response["Content-Type"] = "application/problem+json"
+    if errors is not None:
+        payload["errors"] = errors
+
+    response = JsonResponse(
+        payload,
+        status=status_code,
+        json_dumps_params={"ensure_ascii": False},
+        content_type="application/problem+json",
+    )
+    # Зберігаємо додаткові заголовки DRF, зокрема WWW-Authenticate.
+    for name, value in drf_response.items():
+        if name.lower() != "content-type":
+            response[name] = value
+    response.data = payload
     return response
